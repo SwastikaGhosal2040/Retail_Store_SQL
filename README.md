@@ -1,6 +1,6 @@
 # 06 · Retail Store Analytics
 
-**Module:** SQL (MySQL 8.0)  **Dataset:** Retail Shop Case Study, the classic 3-table set ([Kaggle amark720](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset); that page now returns *permission denied*, so the files come from the public mirror [mrinalcs/sql-retail-data-analysis](https://github.com/mrinalcs/sql-retail-data-analysis))  **Column profile:** [DATA_PROFILE.md](DATA_PROFILE.md)
+**Module:** SQL (PostgreSQL)  **Dataset:** Retail Shop Case Study, the classic 3-table set ([Kaggle amark720](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset); that page now returns *permission denied*, so the files come from the public mirror [mrinalcs/sql-retail-data-analysis](https://github.com/mrinalcs/sql-retail-data-analysis))  **Column profile:** [DATA_PROFILE.md](DATA_PROFILE.md)
 
 ---
 
@@ -23,16 +23,25 @@
 
 | File | What it does |
 |---|---|
-| [01_schema.sql](01_schema.sql) | Creates the `retail_store_sql` database, staging and clean tables, and loads the CSV files |
+| [01_schema.sql](01_schema.sql) | Creates the staging and clean tables, and loads the CSV files |
 | [02_clean.sql](02_clean.sql) | Checks the raw data, fixes types and dates, removes duplicates, flags returns |
 | [03_tests.sql](03_tests.sql) | 12 data tests with a PASS/FAIL report, and 2 statistical tests |
 | [04_analysis.sql](04_analysis.sql) | 25 numbered questions with their queries |
 | [data/](data) | The three source CSV files |
 
-1. On the server, run `SET GLOBAL local_infile = 1;` once, with an admin user.
-2. In MySQL Workbench, open *Edit Connection > Advanced > Others*, add `OPT_LOCAL_INFILE=1` and reconnect.
-3. In `01_schema.sql`, change the three `data/...` paths to full paths on your computer, using forward slashes.
-4. Run the four files in order: `01`, `02`, `03`, `04`.
+1. Create an empty database: `CREATE DATABASE retail_store_sql;`
+2. Open `psql` on that database. In pgAdmin, right-click the database and choose *PSQL Tool*.
+3. Go to the project folder, using forward slashes, and run the four files in order:
+
+```
+\cd 'C:/projects/Retail_Store_SQL'
+\i 01_schema.sql
+\i 02_clean.sql
+\i 03_tests.sql
+\i 04_analysis.sql
+```
+
+`01_schema.sql` loads the CSV files with `\copy`, which is a `psql` command, so it does not run in pgAdmin's Query Tool. The other three files run in both.
 
 ## 3. Dataset
 
@@ -54,17 +63,17 @@ The raw files are loaded into text-only staging tables, so no row fails on load.
 INSERT INTO transactions (transaction_id, cust_id, tran_date, prod_subcat_code, prod_cat_code,
                           qty, rate, tax, total_amt, store_type, is_return)
 SELECT DISTINCT                                              -- drops exact duplicate rows
-       CAST(transaction_id AS SIGNED),
-       CAST(cust_id AS SIGNED),
-       STR_TO_DATE(REPLACE(tran_date, '/', '-'), '%d-%m-%Y'),
-       CAST(prod_subcat_code AS SIGNED),
-       CAST(prod_cat_code AS SIGNED),
-       CAST(qty AS SIGNED),
-       CAST(rate AS DECIMAL(10,2)),
-       CAST(tax AS DECIMAL(12,3)),
-       CAST(total_amt AS DECIMAL(12,3)),
-       TRIM(TRIM(TRAILING '\r' FROM store_type)),
-       CASE WHEN CAST(qty AS SIGNED) < 0 THEN 1 ELSE 0 END   -- returns have a negative quantity
+       transaction_id::BIGINT,
+       cust_id::INT,
+       TO_DATE(REPLACE(tran_date, '/', '-'), 'DD-MM-YYYY'),
+       prod_subcat_code::INT,
+       prod_cat_code::INT,
+       qty::INT,
+       rate::NUMERIC,
+       tax::NUMERIC,
+       total_amt::NUMERIC,
+       TRIM(store_type),
+       qty::INT < 0                                          -- returns have a negative quantity
 FROM transactions_stg;
 ```
 

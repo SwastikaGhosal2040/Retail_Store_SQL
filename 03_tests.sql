@@ -1,10 +1,8 @@
 -- =====================================================================
--- Retail Store Analytics | 03_tests.sql                      (MySQL 8.0)
+-- Retail Store Analytics | 03_tests.sql                     (PostgreSQL)
 -- Part A: data tests. Each one compares an actual number with the expected one.
 -- Part B: statistical tests, with the statistic calculated in SQL.
 -- =====================================================================
-
-USE retail_store_sql;
 
 -- =====================================================================
 -- PART A. DATA TESTS
@@ -14,8 +12,8 @@ DROP TABLE IF EXISTS test_results;
 CREATE TABLE test_results (
   test_no         INT           NOT NULL PRIMARY KEY,
   test_name       VARCHAR(100)  NOT NULL,
-  expected_value  DECIMAL(18,3) NOT NULL,
-  actual_value    DECIMAL(18,3) NOT NULL
+  expected_value  NUMERIC(18,3) NOT NULL,
+  actual_value    NUMERIC(18,3) NOT NULL
 );
 
 -- T1. Row count after removing 13 duplicates from 23,053 rows
@@ -83,16 +81,16 @@ SELECT 10, 'Returns without a matching sale (known issue)', 2, COUNT(DISTINCT r.
 FROM transactions AS r
 LEFT JOIN transactions AS s
        ON s.transaction_id = r.transaction_id
-      AND s.is_return = 0
-WHERE r.is_return = 1
+      AND NOT s.is_return
+WHERE r.is_return
   AND s.transaction_id IS NULL;
 
 -- T11. Net revenue = gross sales + returns
 INSERT INTO test_results
 SELECT 11, 'Net minus (gross + returns)', 0,
        SUM(total_amt)
-     - (SUM(CASE WHEN is_return = 0 THEN total_amt ELSE 0 END)
-      + SUM(CASE WHEN is_return = 1 THEN total_amt ELSE 0 END))
+     - (SUM(CASE WHEN NOT is_return THEN total_amt ELSE 0 END)
+      + SUM(CASE WHEN is_return THEN total_amt ELSE 0 END))
 FROM transactions;
 
 -- T12. All dates fall in the documented range
@@ -112,13 +110,13 @@ SELECT r.transaction_id, r.cust_id, r.tran_date, r.qty, r.total_amt, r.store_typ
 FROM transactions AS r
 LEFT JOIN transactions AS s
        ON s.transaction_id = r.transaction_id
-      AND s.is_return = 0
-WHERE r.is_return = 1
+      AND NOT s.is_return
+WHERE r.is_return
   AND s.transaction_id IS NULL;
 
 -- =====================================================================
 -- PART B. STATISTICAL TESTS
--- MySQL has no p-value function, so each statistic is compared with
+-- PostgreSQL has no built-in p-value function, so each statistic is compared with
 -- the critical value at the 5% significance level.
 -- =====================================================================
 
@@ -154,7 +152,7 @@ WITH stats AS (
          VAR_SAMP(t.total_amt)  AS var_amt
   FROM transactions AS t
   JOIN customer AS c ON c.customer_id = t.cust_id
-  WHERE t.is_return = 0
+  WHERE NOT t.is_return
     AND c.gender IS NOT NULL
   GROUP BY c.gender
 )

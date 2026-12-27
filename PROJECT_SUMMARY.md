@@ -1,7 +1,7 @@
 # Project Summary: Retail Store Analytics (SQL)
 
 **Author:** Swastika Ghosal  
-**Tool:** MySQL 8.0  
+**Tool:** PostgreSQL  
 **Data period:** 25 January 2011 to 28 February 2014
 
 ## 1. Objective

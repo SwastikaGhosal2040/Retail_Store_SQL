@@ -1,5 +1,5 @@
 -- =====================================================================
--- Retail Store Analytics | 04_analysis.sql                   (MySQL 8.0)
+-- Retail Store Analytics | 04_analysis.sql                  (PostgreSQL)
 --
 --   Section A  Q1  - Q3    Data preparation
 --   Section B  Q4  - Q16   Business questions
@@ -7,12 +7,10 @@
 --   Section D  Q22 - Q25   Management summary
 --
 -- Terms used below (all amounts include tax):
---   gross sales = total of sale rows (is_return = 0)
---   returns     = total of return rows (is_return = 1), a negative number
+--   gross sales = total of sale rows (NOT is_return)
+--   returns     = total of return rows (is_return), a negative number
 --   net revenue = gross sales + returns
 -- =====================================================================
-
-USE retail_store_sql;
 
 -- =====================================================================
 -- SECTION A. DATA PREPARATION
@@ -22,14 +20,15 @@ USE retail_store_sql;
 SELECT (SELECT COUNT(*) FROM customer)                          AS customers,
        (SELECT COUNT(*) FROM prod_cat_info)                     AS products,
        (SELECT COUNT(*) FROM transactions)                      AS transactions,
-       (SELECT COUNT(*) FROM transactions WHERE is_return = 1)  AS return_transactions;
+       (SELECT COUNT(*) FROM transactions WHERE is_return)  AS return_transactions;
 
 -- Q2. What time range does the data cover, in days, months and years?
 SELECT MIN(tran_date)                                         AS first_date,
        MAX(tran_date)                                         AS last_date,
-       DATEDIFF(MAX(tran_date), MIN(tran_date))               AS days_covered,
-       TIMESTAMPDIFF(MONTH, MIN(tran_date), MAX(tran_date))   AS full_months,
-       TIMESTAMPDIFF(YEAR,  MIN(tran_date), MAX(tran_date))   AS full_years
+       MAX(tran_date) - MIN(tran_date)                        AS days_covered,
+       EXTRACT(YEAR  FROM AGE(MAX(tran_date), MIN(tran_date))) * 12
+     + EXTRACT(MONTH FROM AGE(MAX(tran_date), MIN(tran_date))) AS full_months,
+       EXTRACT(YEAR  FROM AGE(MAX(tran_date), MIN(tran_date))) AS full_years
 FROM transactions;
 
 -- Q3. Which category does the subcategory "DIY" belong to?
@@ -82,12 +81,13 @@ JOIN prod_cat_info AS p
   ON p.prod_cat_code = t.prod_cat_code
  AND p.prod_sub_cat_code = t.prod_subcat_code
 WHERE p.prod_cat IN ('Electronics', 'Books')
-GROUP BY p.prod_cat WITH ROLLUP;
+GROUP BY ROLLUP (p.prod_cat)
+ORDER BY p.prod_cat NULLS LAST;
 
 -- Q8. Which customers have more than 10 purchases, not counting returns?
 SELECT cust_id, COUNT(*) AS purchases
 FROM transactions
-WHERE is_return = 0
+WHERE NOT is_return
 GROUP BY cust_id
 HAVING COUNT(*) > 10
 ORDER BY purchases DESC, cust_id;
@@ -121,8 +121,8 @@ ORDER BY net_revenue DESC;
 WITH subcat AS (
   SELECT p.prod_cat,
          p.prod_subcat,
-         SUM(CASE WHEN t.is_return = 0 THEN t.total_amt ELSE 0 END) AS sales,
-         SUM(CASE WHEN t.is_return = 1 THEN t.total_amt ELSE 0 END) AS returns_amt
+         SUM(CASE WHEN NOT t.is_return THEN t.total_amt ELSE 0 END) AS sales,
+         SUM(CASE WHEN t.is_return THEN t.total_amt ELSE 0 END) AS returns_amt
   FROM transactions AS t
   JOIN prod_cat_info AS p
     ON p.prod_cat_code = t.prod_cat_code
@@ -143,7 +143,7 @@ SELECT ROUND(SUM(t.total_amt), 2) AS net_revenue
 FROM transactions AS t
 JOIN customer AS c ON c.customer_id = t.cust_id
 WHERE c.age_at_data_end BETWEEN 25 AND 35
-  AND t.tran_date > (SELECT MAX(tran_date) FROM transactions) - INTERVAL 30 DAY;
+  AND t.tran_date > (SELECT MAX(tran_date) FROM transactions) - INTERVAL '30 days';
 
 -- Q13. Which category had the highest value of returns in the last 3 months?
 SELECT p.prod_cat,
@@ -152,8 +152,8 @@ FROM transactions AS t
 JOIN prod_cat_info AS p
   ON p.prod_cat_code = t.prod_cat_code
  AND p.prod_sub_cat_code = t.prod_subcat_code
-WHERE t.is_return = 1
-  AND t.tran_date > (SELECT MAX(tran_date) FROM transactions) - INTERVAL 3 MONTH
+WHERE t.is_return
+  AND t.tran_date > (SELECT MAX(tran_date) FROM transactions) - INTERVAL '3 months'
 GROUP BY p.prod_cat
 ORDER BY return_value DESC
 LIMIT 1;
@@ -165,7 +165,7 @@ SELECT store_type,
        RANK() OVER (ORDER BY SUM(total_amt) DESC) AS rank_by_value,
        RANK() OVER (ORDER BY SUM(qty) DESC)       AS rank_by_quantity
 FROM transactions
-WHERE is_return = 0
+WHERE NOT is_return
 GROUP BY store_type
 ORDER BY rank_by_value;
 
@@ -187,7 +187,7 @@ ORDER BY avg_revenue DESC;
 WITH top_categories AS (
   SELECT prod_cat_code
   FROM transactions
-  WHERE is_return = 0
+  WHERE NOT is_return
   GROUP BY prod_cat_code
   ORDER BY SUM(qty) DESC
   LIMIT 5
@@ -235,10 +235,10 @@ ORDER BY city_code, city_rank;
 --      Two months are incomplete, so do not read their growth as real:
 --      January 2011 starts on the 25th, and very few rows exist after 20 February 2014.
 WITH monthly AS (
-  SELECT DATE_FORMAT(tran_date, '%Y-%m') AS sales_month,
+  SELECT TO_CHAR(tran_date, 'YYYY-MM') AS sales_month,
          SUM(total_amt) AS net_revenue
   FROM transactions
-  GROUP BY DATE_FORMAT(tran_date, '%Y-%m')
+  GROUP BY TO_CHAR(tran_date, 'YYYY-MM')
 )
 SELECT sales_month,
        ROUND(net_revenue, 2) AS net_revenue,
@@ -257,13 +257,13 @@ ORDER BY sales_month;
 CREATE OR REPLACE VIEW v_rfm AS
 WITH base AS (
   SELECT cust_id,
-         DATEDIFF((SELECT MAX(tran_date) FROM transactions),
-                  MAX(CASE WHEN is_return = 0 THEN tran_date END)) AS recency_days,
-         SUM(CASE WHEN is_return = 0 THEN 1 ELSE 0 END)            AS frequency,
+         (SELECT MAX(tran_date) FROM transactions)
+       - MAX(CASE WHEN NOT is_return THEN tran_date END)           AS recency_days,
+         SUM(CASE WHEN NOT is_return THEN 1 ELSE 0 END)            AS frequency,
          SUM(total_amt)                                            AS monetary
   FROM transactions
   GROUP BY cust_id
-  HAVING frequency > 0
+  HAVING SUM(CASE WHEN NOT is_return THEN 1 ELSE 0 END) > 0
 ),
 scored AS (
   SELECT cust_id, recency_days, frequency, monetary,
@@ -305,7 +305,7 @@ LIMIT 10;
 SELECT p.prod_cat,
        SUM(CASE WHEN t.qty > 0 THEN 1 ELSE 0 END) AS sales_count,
        SUM(CASE WHEN t.qty < 0 THEN 1 ELSE 0 END) AS return_count,
-       ROUND(100 * SUM(CASE WHEN t.qty < 0 THEN 1 ELSE 0 END)
+       ROUND(100 * SUM(CASE WHEN t.qty < 0 THEN 1 ELSE 0 END)::NUMERIC
                  / SUM(CASE WHEN t.qty > 0 THEN 1 ELSE 0 END), 1) AS return_rate_pct,
        ROUND(100 * ABS(SUM(CASE WHEN t.qty < 0 THEN t.total_amt ELSE 0 END))
                  / SUM(CASE WHEN t.qty > 0 THEN t.total_amt ELSE 0 END), 1) AS return_value_pct
@@ -314,16 +314,16 @@ JOIN prod_cat_info AS p
   ON p.prod_cat_code = t.prod_cat_code
  AND p.prod_sub_cat_code = t.prod_subcat_code
 GROUP BY p.prod_cat
-ORDER BY return_rate_pct DESC;
+ORDER BY return_rate_pct DESC, return_value_pct DESC;
 
 -- Q21. Cohort analysis: of the customers who first bought in a given month,
 --      what percentage bought again 1, 2, 3, 6 and 12 months later?
 --      NULL means that month is after the end of the data.
 WITH purchases AS (
   SELECT DISTINCT cust_id,
-         CAST(DATE_FORMAT(tran_date, '%Y-%m-01') AS DATE) AS purchase_month
+         DATE_TRUNC('month', tran_date)::DATE AS purchase_month
   FROM transactions
-  WHERE is_return = 0
+  WHERE NOT is_return
 ),
 cohorts AS (
   SELECT cust_id, MIN(purchase_month) AS cohort_month
@@ -332,15 +332,20 @@ cohorts AS (
 ),
 activity AS (
   SELECT c.cohort_month,
-         TIMESTAMPDIFF(MONTH, c.cohort_month, p.purchase_month) AS month_no,
+         (EXTRACT(YEAR FROM p.purchase_month) - EXTRACT(YEAR FROM c.cohort_month)) * 12
+       + EXTRACT(MONTH FROM p.purchase_month) - EXTRACT(MONTH FROM c.cohort_month) AS month_no,
          COUNT(*) AS active_customers
   FROM cohorts AS c
   JOIN purchases AS p ON p.cust_id = c.cust_id
   GROUP BY c.cohort_month, month_no
 ),
+last_month AS (
+  SELECT MAX(purchase_month) AS data_end FROM purchases
+),
 pivoted AS (
   SELECT cohort_month,
-         TIMESTAMPDIFF(MONTH, cohort_month, (SELECT MAX(purchase_month) FROM purchases)) AS months_observed,
+         (EXTRACT(YEAR FROM data_end) - EXTRACT(YEAR FROM cohort_month)) * 12
+       + EXTRACT(MONTH FROM data_end) - EXTRACT(MONTH FROM cohort_month) AS months_observed,
          SUM(CASE WHEN month_no = 0  THEN active_customers ELSE 0 END) AS m0,
          SUM(CASE WHEN month_no = 1  THEN active_customers ELSE 0 END) AS m1,
          SUM(CASE WHEN month_no = 2  THEN active_customers ELSE 0 END) AS m2,
@@ -348,9 +353,10 @@ pivoted AS (
          SUM(CASE WHEN month_no = 6  THEN active_customers ELSE 0 END) AS m6,
          SUM(CASE WHEN month_no = 12 THEN active_customers ELSE 0 END) AS m12
   FROM activity
-  GROUP BY cohort_month
+  CROSS JOIN last_month
+  GROUP BY cohort_month, data_end
 )
-SELECT DATE_FORMAT(cohort_month, '%Y-%m') AS cohort,
+SELECT TO_CHAR(cohort_month, 'YYYY-MM') AS cohort,
        m0 AS new_customers,
        CASE WHEN months_observed >= 1  THEN ROUND(100 * m1  / m0, 1) END AS month_1_pct,
        CASE WHEN months_observed >= 2  THEN ROUND(100 * m2  / m0, 1) END AS month_2_pct,
@@ -365,18 +371,18 @@ ORDER BY cohort_month;
 -- =====================================================================
 
 -- Q22. What are gross sales, returns and net revenue?
-SELECT ROUND(SUM(CASE WHEN is_return = 0 THEN total_amt ELSE 0 END), 2) AS gross_sales,
-       ROUND(SUM(CASE WHEN is_return = 1 THEN total_amt ELSE 0 END), 2) AS returns_amt,
+SELECT ROUND(SUM(CASE WHEN NOT is_return THEN total_amt ELSE 0 END), 2) AS gross_sales,
+       ROUND(SUM(CASE WHEN is_return THEN total_amt ELSE 0 END), 2) AS returns_amt,
        ROUND(SUM(total_amt), 2) AS net_revenue,
-       ROUND(100 * ABS(SUM(CASE WHEN is_return = 1 THEN total_amt ELSE 0 END))
-                 / SUM(CASE WHEN is_return = 0 THEN total_amt ELSE 0 END), 1) AS returns_pct_of_gross
+       ROUND(100 * ABS(SUM(CASE WHEN is_return THEN total_amt ELSE 0 END))
+                 / SUM(CASE WHEN NOT is_return THEN total_amt ELSE 0 END), 1) AS returns_pct_of_gross
 FROM transactions;
 
 -- Q23. How is net revenue trending by year? (2014 has January and February only)
-SELECT YEAR(tran_date) AS sales_year,
+SELECT EXTRACT(YEAR FROM tran_date) AS sales_year,
        ROUND(SUM(total_amt), 2) AS net_revenue
 FROM transactions
-GROUP BY YEAR(tran_date)
+GROUP BY EXTRACT(YEAR FROM tran_date)
 ORDER BY sales_year;
 
 -- Q24a. Net revenue by channel
