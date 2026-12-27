@@ -2,7 +2,7 @@
 
 A PostgreSQL project by **Swastika Ghosal**. It turns three raw CSV files into a tested database, then uses SQL to study three years of sales, returns and customers.
 
-This project is based on a [course project brief](https://github.com/edusatyaki/DataAnalyticsProjrectIdeas/tree/main/06_Retail_Store_SQL). The data is the public Retail Shop Case Study ([Kaggle](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset), [GitHub mirror](https://github.com/mrinalcs/sql-retail-data-analysis)).
+This project is based on a course project brief. The data is the public Retail Shop Case Study ([Kaggle](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset), [GitHub mirror](https://github.com/mrinalcs/sql-retail-data-analysis)).
 
 ---
 
@@ -195,6 +195,8 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 
 ## 8. Deliverables
 
+All queries are written in PostgreSQL.
+
 | File | What it does |
 |---|---|
 | [01_schema.sql](01_schema.sql) | Creates the staging and clean tables, and loads the CSV files |
@@ -203,6 +205,8 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 | [04_analysis.sql](04_analysis.sql) | 25 numbered questions with their queries |
 | [README.md](README.md) | Results tables, observations and recommendations |
 | [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md) | Short summary of the project |
+| [DATA_PROFILE.md](DATA_PROFILE.md) | Meaning, range and blanks of every column in the source data |
+| [LICENSE](LICENSE) | MIT license |
 | [data/](data) | The three source CSV files |
 
 **How to run**
