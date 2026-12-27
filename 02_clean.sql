@@ -51,24 +51,33 @@ SELECT customer_id::INT,
 FROM customer_stg;
 
 -- ---------------------------------------------------------------------
--- 5. Transactions: one date format, numeric types, no duplicates,
---    and a flag for returns
+-- 5. Transactions, in three steps:
+--      unique_rows  keeps one copy of each repeated row
+--      date_parts   splits the date into day, month and year, which
+--                   handles both '05-02-2014' and '5/2/2014'
+--      final SELECT converts the types and marks the returns
 -- ---------------------------------------------------------------------
+WITH unique_rows AS (
+  SELECT DISTINCT * FROM transactions_stg
+),
+date_parts AS (
+  SELECT u.*, STRING_TO_ARRAY(TRANSLATE(u.tran_date, '/', '-'), '-') AS dmy
+  FROM unique_rows AS u
+)
 INSERT INTO transactions (transaction_id, cust_id, tran_date, prod_subcat_code, prod_cat_code,
                           qty, rate, tax, total_amt, store_type, is_return)
-SELECT DISTINCT                                              -- drops exact duplicate rows
-       transaction_id::BIGINT,
-       cust_id::INT,
-       TO_DATE(REPLACE(tran_date, '/', '-'), 'DD-MM-YYYY'),
-       prod_subcat_code::INT,
-       prod_cat_code::INT,
-       qty::INT,
-       rate::NUMERIC,
-       tax::NUMERIC,
-       total_amt::NUMERIC,
+SELECT CAST(transaction_id AS BIGINT),
+       CAST(cust_id AS INT),
+       MAKE_DATE(dmy[3]::INT, dmy[2]::INT, dmy[1]::INT),     -- year, month, day
+       CAST(prod_subcat_code AS INT),
+       CAST(prod_cat_code AS INT),
+       CAST(qty AS INT),
+       CAST(rate AS NUMERIC(10,2)),
+       CAST(tax AS NUMERIC(12,3)),
+       CAST(total_amt AS NUMERIC(12,3)),
        TRIM(store_type),
-       qty::INT < 0                                          -- returns have a negative quantity
-FROM transactions_stg;
+       CAST(qty AS INT) < 0                                  -- a negative quantity is a return
+FROM date_parts;
 
 -- ---------------------------------------------------------------------
 -- 6. Customer age on the last date in the data

@@ -55,12 +55,11 @@ Net revenue is gross sales minus returns. Amounts include tax.
 
 ## 6. Recommendations
 
-1. Invest in e-Shop, the strongest channel.
-2. Reduce returns, starting with Bags. Each percentage point is worth about ₹0.5 M.
-3. Run promotions in Books and Electronics to restart growth.
-4. Contact at-risk customers with win-back offers, beginning with the highest spenders.
-5. Start a loyalty programme for Champions and Loyal customers.
-6. Aim campaigns at the 25–35 age group.
+1. Send win-back offers to At-risk customers, starting with the highest spenders.
+2. Give Champions and Loyal customers a reward scheme.
+3. Put new marketing budget into e-Shop first, while keeping the other channels running.
+4. Record why items are returned, beginning with Bags.
+5. Test offers on Books and Electronics, and compare the months before and after.
 
 ## 7. Limitations
 

@@ -1,67 +1,84 @@
-# 06 · Retail Store Analytics
+# Retail Store Sales Analysis with SQL
 
-**Module:** SQL (PostgreSQL)  **Dataset:** Retail Shop Case Study, the classic 3-table set ([Kaggle amark720](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset); that page now returns *permission denied*, so the files come from the public mirror [mrinalcs/sql-retail-data-analysis](https://github.com/mrinalcs/sql-retail-data-analysis))  **Column profile:** [DATA_PROFILE.md](DATA_PROFILE.md)
+A PostgreSQL project by **Swastika Ghosal**. It turns three raw CSV files into a tested database, then uses SQL to study three years of sales, returns and customers.
+
+This project is based on a [course project brief](https://github.com/edusatyaki/DataAnalyticsProjrectIdeas/tree/main/06_Retail_Store_SQL). The data is the public Retail Shop Case Study ([Kaggle](https://www.kaggle.com/datasets/amark720/retail-shop-case-study-dataset), [GitHub mirror](https://github.com/mrinalcs/sql-retail-data-analysis)).
 
 ---
 
 ## 1. Project description
 
-**Business context.** A multi-channel retailer (Flagship stores, MBR outlets, TeleShop, e-Shop) sells clothing, footwear, electronics, books, bags and home goods. Management wants SQL-based answers on who buys, what sells, which channel performs best and how much is lost to returns, to plan inventory and marketing.
+The store in this case study sells six product categories through four channels: an online shop, flagship stores, MBR outlets and TeleShop. Its sales records are spread over three files, with mixed date styles, repeated rows, and returns stored next to sales.
 
-**Objective.** Load 3 related tables into a relational database, clean them in SQL, and answer 25 business questions with progressively advanced SQL (joins, CTEs, window functions, RFM).
+The project has two goals:
 
-**Stakeholders.** Retail head, category managers, channel managers, marketing.
+- **Build data that can be trusted:** load it, clean it, and prove with tests that it is correct.
+- **Explain the business with it:** answer 25 questions, from simple counts to customer segmentation.
 
-**Key questions**
-1. What are gross sales, returns and net revenue? How is revenue trending by year?
-2. Which channel, category and subcategory earn the most?
-3. Who are the customers (gender, age, city), and who are the most valuable?
-4. Where are return rates highest?
-5. Which customer segments (RFM) should marketing target?
+The answers are meant to help with four decisions:
+
+| Decision | What the analysis provides |
+|---|---|
+| Where to invest | Revenue by channel, category and year |
+| Which customers to contact | Top spenders per city and RFM segments |
+| How to cut losses | Return rates by category |
+| Whether customers come back | Monthly growth and cohort analysis |
 
 ## 2. Dataset
 
-| Table | Rows | Columns |
+| File | One row is | Rows |
 |---|---|---|
-| `Customer.csv` | 5,647 | `customer_Id` (PK), `DOB` (dd-mm-yyyy), `Gender` (M/F, 2 blank), `city_code` (1–10, 2 blank) |
-| `Transactions.csv` | 23,053 | `transaction_id, cust_id, tran_date, prod_subcat_code, prod_cat_code, Qty, Rate, Tax, total_amt, Store_type` |
-| `prod_cat_info.csv` | 23 | `prod_cat_code, prod_cat, prod_sub_cat_code, prod_subcat` |
+| `Customer.csv` | A customer, with date of birth, gender and city number | 5,647 |
+| `Transactions.csv` | A sale or a return | 23,053 |
+| `prod_cat_info.csv` | A category and subcategory pair | 23 |
 
-**Joins:** `Transactions.cust_id → Customer.customer_Id`; `Transactions.(prod_cat_code, prod_subcat_code) → prod_cat_info.(prod_cat_code, prod_sub_cat_code)`. **Both columns are needed.**
+[DATA_PROFILE.md](DATA_PROFILE.md) explains every column.
+
+**How the tables connect**
+
+- Each transaction belongs to one customer, through the customer number.
+- Each transaction belongs to one product, through the category code **and** the subcategory code. Subcategory codes repeat across categories, so joining on that code alone gives wrong totals.
 
 ---
 
 ## 3. Data cleaning (SQL, PostgreSQL syntax)
 
-The raw files are loaded into text-only staging tables, so no row fails on load. They are then converted into typed tables. The main step, from `02_clean.sql`:
+The CSV files first go into staging tables where every column is text. `02_clean.sql` then checks them and fills the final tables. This is the step for transactions:
 
 ```sql
+WITH unique_rows AS (
+  SELECT DISTINCT * FROM transactions_stg
+),
+date_parts AS (
+  SELECT u.*, STRING_TO_ARRAY(TRANSLATE(u.tran_date, '/', '-'), '-') AS dmy
+  FROM unique_rows AS u
+)
 INSERT INTO transactions (transaction_id, cust_id, tran_date, prod_subcat_code, prod_cat_code,
                           qty, rate, tax, total_amt, store_type, is_return)
-SELECT DISTINCT                                              -- drops exact duplicate rows
-       transaction_id::BIGINT,
-       cust_id::INT,
-       TO_DATE(REPLACE(tran_date, '/', '-'), 'DD-MM-YYYY'),
-       prod_subcat_code::INT,
-       prod_cat_code::INT,
-       qty::INT,
-       rate::NUMERIC,
-       tax::NUMERIC,
-       total_amt::NUMERIC,
+SELECT CAST(transaction_id AS BIGINT),
+       CAST(cust_id AS INT),
+       MAKE_DATE(dmy[3]::INT, dmy[2]::INT, dmy[1]::INT),     -- year, month, day
+       CAST(prod_subcat_code AS INT),
+       CAST(prod_cat_code AS INT),
+       CAST(qty AS INT),
+       CAST(rate AS NUMERIC(10,2)),
+       CAST(tax AS NUMERIC(12,3)),
+       CAST(total_amt AS NUMERIC(12,3)),
        TRIM(store_type),
-       qty::INT < 0                                          -- returns have a negative quantity
-FROM transactions_stg;
+       CAST(qty AS INT) < 0                                  -- a negative quantity is a return
+FROM date_parts;
 ```
 
-| # | Cleaning check | Finding |
+What the cleaning found, and what was done:
+
+| Issue | Found | Action |
 |---|---|---|
-| 1 | Date formats | 2 formats, both day-first: 13,929 rows `dd-mm-yyyy` and 9,124 rows `d/m/yyyy`. Range **25 Jan 2011 – 28 Feb 2014** |
-| 2 | Duplicates | 13 exact duplicate rows removed, all of them returns. 23,040 rows remain |
-| 3 | Returns | 2,177 negative-quantity rows in the raw file, 2,164 after removing duplicates. A return reuses the sale's `transaction_id`, so that column is not unique |
-| 4 | Tax rule | `tax = 10.5% × qty × rate` holds for every row |
-| 5 | Nulls | Gender 2, city_code 2. Kept as NULL |
-| 6 | Join check | The two-column product join keeps all 23,053 raw rows. A one-column join multiplies them to 57,166 |
-| 7 | Incomplete months | January 2011 starts on the 25th, and there are only 10 rows after 20 February 2014 |
+| Two date styles | 13,929 dates like `28-02-2014` and 9,124 like `12/2/2014`, all with the day first | Converted to one DATE column |
+| Repeated rows | 13, all of them returns | Removed, leaving 23,040 rows |
+| Returns mixed with sales | 2,177 rows with a negative quantity, or 2,164 without the repeats | Marked with an `is_return` column |
+| Repeated transaction numbers | A return has the same number as its sale | Added a separate key, `tran_key` |
+| Missing values | 2 customers without a gender and 2 without a city | Stored as NULL |
+| Incomplete months | Data starts on 25 January 2011, and only 10 rows are later than 20 February 2014 | Kept, but not used to judge growth |
 
 ---
 
@@ -168,13 +185,13 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 
 ## 7. Recommendations
 
-1. **Invest in e-Shop.** It is already the largest channel. Prioritise app/web UX, delivery and digital marketing.
-2. **Reduce the 10.7% return rate,** starting with Bags: better product photos, descriptions and quality checks. Every percentage point is worth about ₹0.5 M.
-3. **Restart growth.** Run category promotions in Books and Electronics, the top earners.
-4. **Win back At-risk customers.** Start with the 10 highest spenders listed by Q19b.
-5. **Reward Champions and Loyal customers** with a loyalty programme.
-6. **Differentiate the channels.** Give Flagship stores an experience role (premium electronics, demos) and keep TeleShop for convenience categories.
-7. **Target the 25–35 age group,** the core of the customer base, in campaigns.
+| Priority | Action | Reason |
+|---|---|---|
+| 1 | Send win-back offers to At-risk customers, starting with the ten in Q19b | 863 customers who spent ₹11,745 each on average have not bought for about 440 days |
+| 2 | Give Champions and Loyal customers a reward scheme | 40% of buyers bring in 58% of net revenue |
+| 3 | Put new marketing budget into e-Shop first, while keeping the other channels running | It earns 40.8% of net revenue, but the other three together earn 59.2% |
+| 4 | Record why items are returned, beginning with Bags | Returns cost ₹5.84 M, and the data does not say why they happen |
+| 5 | Test offers on Books and Electronics, and compare the months before and after | They earn 48.5% of net revenue, and total revenue has stopped growing |
 
 ## 8. Deliverables
 
