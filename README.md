@@ -19,31 +19,7 @@
 4. Where are return rates highest?
 5. Which customer segments (RFM) should marketing target?
 
-## 2. Project files and how to run them
-
-| File | What it does |
-|---|---|
-| [01_schema.sql](01_schema.sql) | Creates the staging and clean tables, and loads the CSV files |
-| [02_clean.sql](02_clean.sql) | Checks the raw data, fixes types and dates, removes duplicates, flags returns |
-| [03_tests.sql](03_tests.sql) | 12 data tests with a PASS/FAIL report, and 2 statistical tests |
-| [04_analysis.sql](04_analysis.sql) | 25 numbered questions with their queries |
-| [data/](data) | The three source CSV files |
-
-1. Create an empty database: `CREATE DATABASE retail_store_sql;`
-2. Open `psql` on that database. In pgAdmin, right-click the database and choose *PSQL Tool*.
-3. Go to the project folder, using forward slashes, and run the four files in order:
-
-```
-\cd 'C:/projects/Retail_Store_SQL'
-\i 01_schema.sql
-\i 02_clean.sql
-\i 03_tests.sql
-\i 04_analysis.sql
-```
-
-`01_schema.sql` loads the CSV files with `\copy`, which is a `psql` command, so it does not run in pgAdmin's Query Tool. The other three files run in both.
-
-## 3. Dataset
+## 2. Dataset
 
 | Table | Rows | Columns |
 |---|---|---|
@@ -55,7 +31,7 @@
 
 ---
 
-## 4. Data cleaning
+## 3. Data cleaning (SQL, PostgreSQL syntax)
 
 The raw files are loaded into text-only staging tables, so no row fails on load. They are then converted into typed tables. The main step, from `02_clean.sql`:
 
@@ -89,35 +65,7 @@ FROM transactions_stg;
 
 ---
 
-## 5. Testing
-
-**A. Data tests.** All 12 pass.
-
-| # | Test | Expected | Actual | Status |
-|---|---|---|---|---|
-| 1 | Transactions after removing duplicates | 23,040 | 23,040 | PASS |
-| 2 | Customers loaded | 5,647 | 5,647 | PASS |
-| 3 | Orphan customers | 0 | 0 | PASS |
-| 4 | Orphan products | 0 | 0 | PASS |
-| 5 | Raw rows after the two-column product join | 23,053 | 23,053 | PASS |
-| 6 | Raw rows after a wrong one-column join | 57,166 | 57,166 | PASS |
-| 7 | Rows breaking the tax rule | 0 | 0 | PASS |
-| 8 | Rows breaking the amount rule | 0 | 0 | PASS |
-| 9 | Rows where quantity and amount signs differ | 0 | 0 | PASS |
-| 10 | Returns without a matching sale (known data issue) | 2 | 2 | PASS |
-| 11 | Net minus (gross + returns) | 0 | 0 | PASS |
-| 12 | Dates outside the documented range | 0 | 0 | PASS |
-
-**B. Statistical tests** at the 5% significance level, calculated in SQL
-
-| Hypothesis | Statistic | Critical value | Result |
-|---|---|---|---|
-| H₀: category mix is independent of store type (chi-square, 15 df) | 8.676 | 24.996 | **Fail to reject:** no evidence that the mix differs by channel |
-| H₀: average purchase value of male = female customers (Welch t-test) | −0.32 | ±1.96 | **Fail to reject:** ₹2,604 vs ₹2,613 per purchase, no significant difference |
-
----
-
-## 6. Results
+## 4. Analysis (EDA with SQL)
 
 Amounts include tax. **Net revenue** = gross sales + returns, where returns are negative.
 
@@ -179,7 +127,35 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 
 ---
 
-## 7. Insights
+## 5. Testing
+
+**A. Data tests.** All 12 pass.
+
+| # | Test | Expected | Actual | Status |
+|---|---|---|---|---|
+| 1 | Transactions after removing duplicates | 23,040 | 23,040 | PASS |
+| 2 | Customers loaded | 5,647 | 5,647 | PASS |
+| 3 | Orphan customers | 0 | 0 | PASS |
+| 4 | Orphan products | 0 | 0 | PASS |
+| 5 | Raw rows after the two-column product join | 23,053 | 23,053 | PASS |
+| 6 | Raw rows after a wrong one-column join | 57,166 | 57,166 | PASS |
+| 7 | Rows breaking the tax rule | 0 | 0 | PASS |
+| 8 | Rows breaking the amount rule | 0 | 0 | PASS |
+| 9 | Rows where quantity and amount signs differ | 0 | 0 | PASS |
+| 10 | Returns without a matching sale (known data issue) | 2 | 2 | PASS |
+| 11 | Net minus (gross + returns) | 0 | 0 | PASS |
+| 12 | Dates outside the documented range | 0 | 0 | PASS |
+
+**B. Statistical tests** at the 5% significance level. `03_tests.sql` calculates the statistics; the p-values were calculated outside SQL
+
+| Hypothesis | Statistic | Critical value | p-value | Result |
+|---|---|---|---|---|
+| H₀: category mix is independent of store type (chi-square, 15 df) | 8.676 | 24.996 | 0.89 | **Fail to reject:** no evidence that the mix differs by channel |
+| H₀: average purchase value of male = female customers (Welch t-test) | −0.32 | ±1.96 | 0.75 | **Fail to reject:** ₹2,604 vs ₹2,613 per purchase, no significant difference |
+
+---
+
+## 6. Observations (from this data)
 
 1. **Revenue is flat.** Net revenue rose 8% in 2012, then slipped 1% in 2013.
 2. **e-Shop is the largest channel.** It brings in 40.8% of net revenue, about twice as much as each other channel.
@@ -190,7 +166,7 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 7. **Customers are young:** 21 to 44 years old. The 25–35 group is the largest, with 48% of customers and of net revenue.
 8. **Channels sell a similar mix.** Store type and category show no significant relationship.
 
-## 8. Recommendations
+## 7. Recommendations
 
 1. **Invest in e-Shop.** It is already the largest channel. Prioritise app/web UX, delivery and digital marketing.
 2. **Reduce the 10.7% return rate,** starting with Bags: better product photos, descriptions and quality checks. Every percentage point is worth about ₹0.5 M.
@@ -199,3 +175,31 @@ Amounts include tax. **Net revenue** = gross sales + returns, where returns are 
 5. **Reward Champions and Loyal customers** with a loyalty programme.
 6. **Differentiate the channels.** Give Flagship stores an experience role (premium electronics, demos) and keep TeleShop for convenience categories.
 7. **Target the 25–35 age group,** the core of the customer base, in campaigns.
+
+## 8. Deliverables
+
+| File | What it does |
+|---|---|
+| [01_schema.sql](01_schema.sql) | Creates the staging and clean tables, and loads the CSV files |
+| [02_clean.sql](02_clean.sql) | Checks the raw data, fixes types and dates, removes duplicates, flags returns |
+| [03_tests.sql](03_tests.sql) | 12 data tests with a PASS/FAIL report, and 2 statistical tests |
+| [04_analysis.sql](04_analysis.sql) | 25 numbered questions with their queries |
+| [README.md](README.md) | Results tables, observations and recommendations |
+| [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md) | Short summary of the project |
+| [data/](data) | The three source CSV files |
+
+**How to run**
+
+1. Create an empty database: `CREATE DATABASE retail_store_sql;`
+2. Open `psql` on that database. In pgAdmin, right-click the database and choose *PSQL Tool*.
+3. Go to the project folder, using forward slashes, and run the four files in order:
+
+```
+\cd 'C:/projects/Retail_Store_SQL'
+\i 01_schema.sql
+\i 02_clean.sql
+\i 03_tests.sql
+\i 04_analysis.sql
+```
+
+`01_schema.sql` loads the CSV files with `\copy`, which is a `psql` command, so it does not run in pgAdmin's Query Tool. The other three files run in both.
